@@ -1,0 +1,263 @@
+import random as r
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression, SGDRegressor
+from sklearn.preprocessing import StandardScaler
+import math
+import time
+
+# lr - Скорость обучения (размер шага)
+# epochs - Сколько раз повторим цикл
+
+class LinearRegressionLab:
+    def __init__(self, X_data, Y_data):
+        self.X_data = X_data
+        self.Y_data = Y_data
+        self.X_rows = [row[0] for row in X_data]
+        self.N = len(Y_data)
+
+        self.X_mean = sum(self.X_rows) / self.N
+        self.Y_mean = sum(self.Y_data) / self.N
+        self.sigma = math.sqrt(sum((x - self.X_mean) ** 2 for x in self.X_rows) / self.N)
+
+        self.X_flat = [(x - self.X_mean) / self.sigma for x in self.X_rows]
+
+    # --- Вычисляет точность ---
+    def evaluate(self, y_pred):
+        # 1. MSE и RMSE (на сколько в среднем ошибается линия)
+        mse = sum((y_pred[i] - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
+        rmse = math.sqrt(mse)
+
+        # 2. R^2 (насколько хорошо линия описывает данные, от 0 до 1)
+        ss_res = sum((self.Y_data[i] - y_pred[i]) ** 2 for i in range(self.N))
+        ss_tot = sum((self.Y_data[i] - self.Y_mean) ** 2 for i in range(self.N))
+        # Детерминация показывает насколько сильно поведение Y определяется переменной X. Это доля ошибки, которая осталась у модели по сравнению с арифм. Y
+        r2 = 1 - (ss_res / ss_tot)
+
+        return rmse, r2
+
+
+    # --- Обычная регрессия ---
+    def lib_ols(self):
+        X = np.array(self.X_data)
+        y = np.array(self.Y_data)
+
+        model = LinearRegression()
+        model.fit(X, y)
+
+        y_pred = model.predict(X)
+        return y_pred
+
+
+    # --- Стохастичсекий Градиентный спуск SGD ---
+    def lib_sgd(self):
+        X = np.array(self.X_data)
+        y = np.array(self.Y_data)
+
+        scaler = StandardScaler()
+        X_scaled = scaler.fit_transform(X)
+
+        sgd_model = SGDRegressor(max_iter=100, eta0=0.01, random_state=42)
+        sgd_model.fit(X_scaled, y)
+
+        y_pred_sgd = sgd_model.predict(X_scaled)
+        return y_pred_sgd
+
+
+    # --- Обычная регрессия ---
+    def manual_ols(self):
+        # Считаем числитель и знаменатель для наклона
+        numerator = sum((self.X_rows[i] - self.X_mean) * (self.Y_data[i] - self.Y_mean) for i in range(self.N))
+        denominator = sum((self.X_rows[i] - self.X_mean) ** 2 for i in range(self.N))
+
+        k = numerator/denominator
+        b = self.Y_mean - k * self.X_mean
+
+        # Обычный y_pred (считается на исходных X от 100 до 150)
+        y_pred = [k * x + b for x in self.X_rows]
+        return y_pred
+
+
+    # --- Градиентный спуск GD ---
+    def manual_gd(self, lr=0.01, epochs=100):
+        k = 0.0          # Начальный наклон (наугад)
+        b = 0.0          # Начальный сдвиг (наугад)
+
+        for epoch in range(epochs):
+            # 1. Делаем прогноз текущей линией
+            # k * x + b
+            y_pred_gd = [k * x + b for x in self.X_flat]
+            
+            # 2. Считаем ошибку
+            # y_pred - y
+            error = [y_pred_gd[i] - self.Y_data[i] for i in range(self.N)]
+            
+            # 3. Вычисляем общие градиенты (суммируем по всем точкам)
+            dk = (2 / self.N) * sum(error[i] * self.X_flat[i] for i in range(self.N))
+            db = (2 / self.N) * sum(error[i] for i in range(self.N))
+            
+            # 4. Обновляем параметры (делаем шаг вниз)
+            k = k - lr * dk
+            b = b - lr * db
+
+        y_pred_gd = [k * x + b for x in self.X_flat]
+        return y_pred_gd
+
+
+    '''
+    1. Экспоненциальная
+    lr *= 0.95 в конце каждой эпохи
+
+    2. Ступенчатая (Step Decay)
+    Делить lr пополам (lr *= 0.5) каждые 20–30 эпох (самый популярный)
+
+    3. Обратно пропорциональная (как в sklearn)
+    lr = lr_0 / (1 + k * epoch)
+    '''
+
+    # --- Стохастичсекий Градиентный спуск SGD (с экспонециальным уменьшением шага lr) ---
+    def manual_sgd(self, lr=0.01, epochs=100, decay=0.95):
+        k = 0.0          # Начальный наклон (наугад)
+        b = 0.0          # Начальный сдвиг (наугад)
+
+        indices = list(range(self.N))
+
+        for epoch in range(epochs):
+            r.shuffle(indices)
+            for i in indices:
+                pred = k * self.X_flat[i] + b
+                error = pred - self.Y_data[i]
+
+                dk = 2 * error * self.X_flat[i]
+                db = 2 * error
+
+                k = k - lr * dk
+                b = b - lr * db
+
+            # Уменьшает шаг на 0.5% в конце каждой эпохи
+            lr *= decay
+
+        y_pred_sgd = [k * x + b for x in self.X_flat]
+        return y_pred_sgd
+
+        
+    def manual_mini_batch_gd(self, lr=0.01, epochs=100, batch_size=32):
+        k = 0.0          # Начальный наклон (наугад)
+        b = 0.0          # Начальный сдвиг (наугад)
+
+        indices = list(range(self.N))
+
+        for epoch in range(epochs):
+            r.shuffle(indices)
+
+            for i in range(0, self.N, batch_size):
+
+                batch_idx = indices[i : i + batch_size]
+                current_batch_len = len(batch_idx)
+
+                # 2. Считаем ошибку
+                #pred = [(k * self.X_flat[idx] + b) for idx in batch_idx]
+                #errors = [pred[idx] - self.Y_data[idx] for idx in batch_idx]
+                errors = [(k * self.X_flat[idx] + b) - self.Y_data[idx] for idx in batch_idx]
+
+                # 3. Вычисляем средний градиент по этой пачке
+                dk = (2 / current_batch_len) * sum(errors[j] * self.X_flat[batch_idx[j]] for j in range(current_batch_len))
+                db = (2 / current_batch_len) * sum(errors)
+
+                # 4. Обновляем параметры (делаем шаг вниз)
+                k = k - lr * dk
+                b = b - lr * db
+        
+        y_pred_sgd = [k * x + b for x in self.X_flat]
+        return y_pred_sgd
+
+
+def generate_data():
+    r.seed(42)
+    X_data = []
+    Y_data = []
+    for i in range(1000, 1501):
+        # Центр в точке i, разброс (sigma) = 2.5 (95% точек попадут в i ± 5)
+        random_x = r.gauss(mu=i, sigma=25.0)
+        
+        # Центр в точке i, разброс (sigma) = 5.0 (95% точек попадут в i ± 10)
+        random_y = r.gauss(mu=i, sigma=50.0)
+
+        X_data.append([random_x])
+        Y_data.append(random_y)
+
+    return X_data, Y_data
+
+
+# Засекает время
+def run_with_timer(func, name):
+    start = time.perf_counter()
+    result = func()
+    elapsed = time.perf_counter() - start
+    print(f"{name} Затраченное время: {elapsed:.6f} сек.")
+    return result
+
+    
+
+
+def plot_results(X_rows, Y_data, y_base, y_compare=None, compare_label=''):
+    plt.scatter(X_rows, Y_data, color='blue', s=15, label='Исходные данные')
+    plt.plot(X_rows, y_base, color='red', linewidth=2.5, label='Обычная регрессия (OLS)')
+    if y_compare is not None and len(y_compare) > 0:
+        plt.plot(X_rows, y_compare, color='green', linestyle='--', linewidth=2, label=compare_label)
+    plt.xlabel('X')
+    plt.ylabel('y')
+    plt.legend()
+    plt.show()
+
+
+def main():
+    print("\n====== LINEAR REGRESSION ======")
+    print("- lib ols     (exact formula via sklearn)")
+    print("- lib sgd     (stochastic GD via sklearn)")
+    print("- manual ols  (exact formula from scratch)")
+    print("- manual gd   (batch gradient descent)")
+    print("- manual sgd  (stochastic gradient descent)")
+    print("- manual mbgd (mini-batch gradient descent)")
+    print("- exit\n")
+
+    X_data, Y_data = generate_data()
+    lab = LinearRegressionLab(X_data, Y_data)
+
+    commands = {
+        "lib ols":     (lab.lib_ols,    None, ""),
+        "lib sgd":     (lab.lib_ols,    lab.lib_sgd,              "Lib SGD"),
+        "manual ols":  (lab.manual_ols, None, ""),
+        "manual gd":   (lab.manual_ols, lab.manual_gd,            "Manual GD"),
+        "manual sgd":  (lab.manual_ols, lab.manual_sgd,           "Manual SGD"),
+        "manual mbgd": (lab.manual_ols, lab.manual_mini_batch_gd, "Manual MBGD")
+    }
+
+    while True:
+
+        command = input("\nEnter command: ").strip()
+
+        if command == "exit":
+            break
+
+        if command not in commands:
+            print("Try again.")
+            continue
+
+        base_fn, compare_fn, label_name = commands[command]
+
+        y_base = run_with_timer(base_fn, f"BASE ({base_fn.__name__})")
+        y_compare = run_with_timer(compare_fn, label_name) if compare_fn else None
+
+        rmse_base, r2_base = lab.evaluate(y_base)
+        print(f"BASE (OLS)   -> Ошибка (RMSE): {rmse_base:.4f} | Точность (R²): {r2_base:.4f}")
+
+        if y_compare is not None:
+            rmse_comp, r2_comp = lab.evaluate(y_compare)
+            print(f"{label_name:<11} -> Ошибка (RMSE): {rmse_comp:.4f} | Точность (R²): {r2_comp:.4f}")
+
+        plot_results(lab.X_rows, lab.Y_data, y_base, y_compare, label_name)
+        
+
+if __name__ == "__main__":
+    main()

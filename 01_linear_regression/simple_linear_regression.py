@@ -24,14 +24,17 @@ class LinearRegressionLab:
 
 
     # --- Вычисляет точность ---
-    def evaluate(self, y_pred):
+    def evaluate(self, y_true, y_pred):
+        n = len(y_true)
+        mean_y = sum(y_true) / n
+
         # 1. MSE и RMSE (на сколько в среднем ошибается линия)
-        mse = sum((y_pred[i] - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
+        mse = sum((y_pred[i] - y_true[i]) ** 2 for i in range(n)) / n
         rmse = math.sqrt(mse)
 
         # 2. R^2 (насколько хорошо линия описывает данные, от 0 до 1)
-        ss_res = sum((self.Y_data[i] - y_pred[i]) ** 2 for i in range(self.N))
-        ss_tot = sum((self.Y_data[i] - self.Y_mean) ** 2 for i in range(self.N))
+        ss_res = sum((y_true[i] - y_pred[i]) ** 2 for i in range(n))
+        ss_tot = sum((y_true[i] - mean_y) ** 2 for i in range(n))
         # Детерминация показывает насколько сильно поведение Y определяется переменной X. Это доля ошибки, которая осталась у модели по сравнению с арифм. Y
         r2 = 1 - (ss_res / ss_tot)
 
@@ -228,7 +231,7 @@ def run_with_timer(func, name):
     result = func()
     elapsed = time.perf_counter() - start
     print(f"{name} Затраченное время: {elapsed:.6f} сек.")
-    return result
+    return result, elapsed
 
 
 def plot_results(X_rows, Y_data, y_base, y_compare=None, compare_label=''):
@@ -292,10 +295,10 @@ def main():
 
         base_fn, compare_fn, label_name = commands[command]
 
-        y_base, _ = run_with_timer(base_fn, f"BASE ({base_fn.__name__})")
-        y_compare, losses = run_with_timer(compare_fn, label_name) if compare_fn else (None, None)
+        (y_base, _), elapsed_base = run_with_timer(base_fn, f"BASE ({base_fn.__name__})")
+        (y_compare, losses), elapsed_compare = run_with_timer(compare_fn, label_name) if compare_fn else (None, None)
 
-        rmse_base, r2_base = lab.evaluate(y_base)
+        rmse_base, r2_base = lab.evaluate(Y_data, y_base)
         print(f"BASE (OLS)   -> Ошибка (RMSE): {rmse_base:.4f} | Точность (R²): {r2_base:.4f}")
 
         if y_compare is not None and losses is not None:

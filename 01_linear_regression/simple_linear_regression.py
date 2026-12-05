@@ -22,6 +22,7 @@ class LinearRegressionLab:
 
         self.X_flat = [(x - self.X_mean) / self.sigma for x in self.X_rows]
 
+
     # --- Вычисляет точность ---
     def evaluate(self, y_pred):
         # 1. MSE и RMSE (на сколько в среднем ошибается линия)
@@ -46,22 +47,36 @@ class LinearRegressionLab:
         model.fit(X, y)
 
         y_pred = model.predict(X)
-        return y_pred
+        return y_pred, None
 
 
     # --- Стохастичсекий Градиентный спуск SGD ---
-    def lib_sgd(self):
+    def lib_sgd(self, epochs=100):
         X = np.array(self.X_data)
         y = np.array(self.Y_data)
 
         scaler = StandardScaler()
         X_scaled = scaler.fit_transform(X)
 
-        sgd_model = SGDRegressor(max_iter=100, eta0=0.01, random_state=42)
-        sgd_model.fit(X_scaled, y)
+        #sgd_model = SGDRegressor(max_iter=100, eta0=0.01, random_state=42)
+        #sgd_model.fit(X_scaled, y)
+
+        # Создаем модель без автоматической остановки, так как управляем эпохами сами
+        sgd_model = SGDRegressor(eta0=0.01, random_state=42)
+        losses = []
+
+        for epoch in range(epochs):
+            # partial_fit делает ровно 1 проход (1 эпоху) обучения и не сбрасывает старые веса
+            sgd_model.partial_fit(X_scaled, y)
+            
+            # Каждые 10 эпох замеряем MSE
+            if epoch % 10 == 0:
+                y_pred_current = sgd_model.predict(X_scaled)
+                mse = float(np.mean((y_pred_current - y) ** 2))
+                losses.append(mse)
 
         y_pred_sgd = sgd_model.predict(X_scaled)
-        return y_pred_sgd
+        return y_pred_sgd, losses
 
 
     # --- Обычная регрессия ---
@@ -75,13 +90,15 @@ class LinearRegressionLab:
 
         # Обычный y_pred (считается на исходных X от 100 до 150)
         y_pred = [k * x + b for x in self.X_rows]
-        return y_pred
+        return y_pred, None
 
 
     # --- Градиентный спуск GD ---
-    def manual_gd(self, lr=0.01, epochs=100):
+    def manual_gd(self, lr=0.01, epochs=100): # Плохо справляется при маленьком колве эпох
         k = 0.0          # Начальный наклон (наугад)
         b = 0.0          # Начальный сдвиг (наугад)
+
+        losses = [] # История значений ошибки (MSE) для графика
 
         for epoch in range(epochs):
             # 1. Делаем прогноз текущей линией
@@ -100,8 +117,17 @@ class LinearRegressionLab:
             k = k - lr * dk
             b = b - lr * db
 
-        y_pred_gd = [k * x + b for x in self.X_flat]
-        return y_pred_gd
+            # 5. Записываем значения ошибки
+            if epoch % 10 == 0:
+                mse = sum((k * self.X_flat[i] + b - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
+                losses.append(mse)
+
+        # 6. Нормированные k и b превращаю в исходные (для исходных Х)
+        k_orig = k / self.sigma
+        b_orig = b - k * self.X_mean / self.sigma
+
+        y_pred_gd = [k_orig * x + b_orig for x in self.X_rows]
+        return y_pred_gd, losses
 
 
     '''
@@ -120,6 +146,7 @@ class LinearRegressionLab:
         k = 0.0          # Начальный наклон (наугад)
         b = 0.0          # Начальный сдвиг (наугад)
 
+        losses = []
         indices = list(range(self.N))
 
         for epoch in range(epochs):
@@ -137,14 +164,20 @@ class LinearRegressionLab:
             # Уменьшает шаг на 0.5% в конце каждой эпохи
             lr *= decay
 
-        y_pred_sgd = [k * x + b for x in self.X_flat]
-        return y_pred_sgd
+            if epoch % 10 == 0:
+                mse = sum((k * self.X_flat[i] + b - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
+                losses.append(mse)
 
-        
+        y_pred_sgd = [k * x + b for x in self.X_flat]
+        return y_pred_sgd, losses
+
+
+    # --- Mini-Batch Градиентный спуск (с экспоненциальным уменьшением шага lr) ---
     def manual_mini_batch_gd(self, lr=0.01, epochs=100, batch_size=32):
         k = 0.0          # Начальный наклон (наугад)
         b = 0.0          # Начальный сдвиг (наугад)
 
+        losses = []
         indices = list(range(self.N))
 
         for epoch in range(epochs):
@@ -156,8 +189,6 @@ class LinearRegressionLab:
                 current_batch_len = len(batch_idx)
 
                 # 2. Считаем ошибку
-                #pred = [(k * self.X_flat[idx] + b) for idx in batch_idx]
-                #errors = [pred[idx] - self.Y_data[idx] for idx in batch_idx]
                 errors = [(k * self.X_flat[idx] + b) - self.Y_data[idx] for idx in batch_idx]
 
                 # 3. Вычисляем средний градиент по этой пачке
@@ -167,9 +198,13 @@ class LinearRegressionLab:
                 # 4. Обновляем параметры (делаем шаг вниз)
                 k = k - lr * dk
                 b = b - lr * db
+
+            if epoch % 10 == 0:
+                mse = sum((k * self.X_flat[i] + b - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
+                losses.append(mse)
         
         y_pred_sgd = [k * x + b for x in self.X_flat]
-        return y_pred_sgd
+        return y_pred_sgd, losses
 
 
 def generate_data():
@@ -177,11 +212,9 @@ def generate_data():
     X_data = []
     Y_data = []
     for i in range(1000, 1501):
-        # Центр в точке i, разброс (sigma) = 2.5 (95% точек попадут в i ± 5)
-        random_x = r.gauss(mu=i, sigma=25.0)
-        
-        # Центр в точке i, разброс (sigma) = 5.0 (95% точек попадут в i ± 10)
-        random_y = r.gauss(mu=i, sigma=50.0)
+        # Центр в точке i, разброс (sigma) = 100.0 (95% точек попадут в i ± 100)
+        random_x = r.gauss(mu=i, sigma=100.0)
+        random_y = r.gauss(mu=i, sigma=100.0)
 
         X_data.append([random_x])
         Y_data.append(random_y)
@@ -197,8 +230,6 @@ def run_with_timer(func, name):
     print(f"{name} Затраченное время: {elapsed:.6f} сек.")
     return result
 
-    
-
 
 def plot_results(X_rows, Y_data, y_base, y_compare=None, compare_label=''):
     plt.scatter(X_rows, Y_data, color='blue', s=15, label='Исходные данные')
@@ -209,6 +240,21 @@ def plot_results(X_rows, Y_data, y_base, y_compare=None, compare_label=''):
     plt.ylabel('y')
     plt.legend()
     plt.show()
+
+
+def plot_loss(losses, title="График падения ошибки (Loss Curve)"):
+    # Восстанавливаем номера эпох: [0, 10, 20, ...]
+    epochs_axis = [i * 10 for i in range(len(losses))]
+    
+    plt.figure(figsize=(8, 4))
+    plt.plot(epochs_axis, losses, color='purple', linewidth=2, label='MSE Loss')
+    plt.title(title)
+    plt.xlabel('Эпоха (Epoch)')
+    plt.ylabel('Ошибка (MSE)')
+    plt.grid(True, linestyle='--', alpha=0.6)
+    plt.legend()
+    plt.show()
+
 
 
 def main():
@@ -246,15 +292,16 @@ def main():
 
         base_fn, compare_fn, label_name = commands[command]
 
-        y_base = run_with_timer(base_fn, f"BASE ({base_fn.__name__})")
-        y_compare = run_with_timer(compare_fn, label_name) if compare_fn else None
+        y_base, _ = run_with_timer(base_fn, f"BASE ({base_fn.__name__})")
+        y_compare, losses = run_with_timer(compare_fn, label_name) if compare_fn else (None, None)
 
         rmse_base, r2_base = lab.evaluate(y_base)
         print(f"BASE (OLS)   -> Ошибка (RMSE): {rmse_base:.4f} | Точность (R²): {r2_base:.4f}")
 
-        if y_compare is not None:
+        if y_compare is not None and losses is not None:
             rmse_comp, r2_comp = lab.evaluate(y_compare)
             print(f"{label_name:<11} -> Ошибка (RMSE): {rmse_comp:.4f} | Точность (R²): {r2_comp:.4f}")
+            plot_loss(losses, title="График падения ошибки (Loss Curve)")
 
         plot_results(lab.X_rows, lab.Y_data, y_base, y_compare, label_name)
         

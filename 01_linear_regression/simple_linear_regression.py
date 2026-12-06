@@ -25,6 +25,9 @@ class LinearRegressionLab:
 
     # --- Вычисляет точность ---
     def evaluate(self, y_true, y_pred):
+        if isinstance(y_pred, tuple): # если придет кортеж
+            y_pred = y_pred[0]
+
         n = len(y_true)
         mean_y = sum(y_true) / n
 
@@ -41,6 +44,16 @@ class LinearRegressionLab:
         return rmse, r2
 
 
+    # --- Пробует разную длину шагов (lr) ----
+    def gd_experiment(self, func, lrs=(0.001, 0.01, 0.1, 1.0), epochs=100):
+        results = {}
+
+        for lr in lrs:
+            y_pred, losses = func(lr=lr, epochs=epochs)
+            results[lr] = losses
+
+        return results
+
     # --- Обычная регрессия ---
     def lib_ols(self):
         X = np.array(self.X_data)
@@ -54,7 +67,7 @@ class LinearRegressionLab:
 
 
     # --- Стохастичсекий Градиентный спуск SGD ---
-    def lib_sgd(self, epochs=100):
+    def lib_sgd(self, lr=0.01, epochs=100):
         X = np.array(self.X_data)
         y = np.array(self.Y_data)
 
@@ -65,7 +78,7 @@ class LinearRegressionLab:
         #sgd_model.fit(X_scaled, y)
 
         # Создаем модель без автоматической остановки, так как управляем эпохами сами
-        sgd_model = SGDRegressor(eta0=0.01, random_state=42)
+        sgd_model = SGDRegressor(eta0=lr, random_state=42)
         losses = []
 
         for epoch in range(epochs):
@@ -202,6 +215,8 @@ class LinearRegressionLab:
                 k = k - lr * dk
                 b = b - lr * db
 
+            lr *= 0.95
+
             if epoch % 10 == 0:
                 mse = sum((k * self.X_flat[i] + b - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
                 losses.append(mse)
@@ -259,6 +274,16 @@ def plot_loss(losses, title="График падения ошибки (Loss Curv
     plt.show()
 
 
+def plot_lr_experiment(results): 
+    for lr, losses in results.items():
+        plt.plot(losses, label=f'lr={lr}')
+    plt.yscale('log')          # лог-шкала, иначе дивергенция всё сломает
+    plt.xlabel('epoch')
+    plt.ylabel('MSE (log scale)')
+    plt.legend()
+    plt.title('GD: loss vs epoch для разных learning rate')
+    plt.show()
+
 
 def main():
     print("\n====== LINEAR REGRESSION ======")
@@ -269,6 +294,10 @@ def main():
     print("- manual sgd  (stochastic gradient descent)")
     print("- manual mbgd (mini-batch gradient descent)")
     print("- exit\n")
+
+    print("\nOptions:")
+    print("  --lr, -p, --plot-lr  (add to any GD command to see learning rate experiment)")
+    print("  Example: manual gd --lr\n")
 
     X_data, Y_data = generate_data()
     lab = LinearRegressionLab(X_data, Y_data)
@@ -284,10 +313,21 @@ def main():
 
     while True:
 
-        command = input("\nEnter command: ").strip()
+        raw_input = input("\nEnter command: ").strip().lower()
 
-        if command == "exit":
+        if raw_input == "exit":
             break
+
+        # Проверяем, есть ли флаг в конце команды
+        plot_lr = False
+        for flag in ["--lr", "-p", "--plot-lr"]:
+            if raw_input.endswith(flag):
+                plot_lr = True
+                # Отрезаем флаг и лишние пробелы, чтобы получить чистый ключ для словаря
+                command = raw_input[:-len(flag)].strip()
+                break
+        else:
+            command = raw_input
 
         if command not in commands:
             print("Try again.")
@@ -295,16 +335,27 @@ def main():
 
         base_fn, compare_fn, label_name = commands[command]
 
-        (y_base, _), elapsed_base = run_with_timer(base_fn, f"BASE ({base_fn.__name__})")
-        (y_compare, losses), elapsed_compare = run_with_timer(compare_fn, label_name) if compare_fn else (None, None)
+        result_base, elapsed_base = run_with_timer(base_fn, f"BASE ({base_fn.__name__})")
+        y_base, _ = result_base
+
+        if compare_fn:
+            result, elapsed_compare = run_with_timer(compare_fn, label_name)
+            # result - это кортеж (y_pred, losses)
+            y_compare, losses = result
+        else:
+            y_compare, losses = None, None
 
         rmse_base, r2_base = lab.evaluate(Y_data, y_base)
         print(f"BASE (OLS)   -> Ошибка (RMSE): {rmse_base:.4f} | Точность (R²): {r2_base:.4f}")
 
         if y_compare is not None and losses is not None:
-            rmse_comp, r2_comp = lab.evaluate(y_compare)
+            rmse_comp, r2_comp = lab.evaluate(Y_data, y_compare)
             print(f"{label_name:<11} -> Ошибка (RMSE): {rmse_comp:.4f} | Точность (R²): {r2_comp:.4f}")
             plot_loss(losses, title="График падения ошибки (Loss Curve)")
+
+            if plot_lr:
+                lr_history = lab.gd_experiment(compare_fn)
+                plot_lr_experiment(lr_history)
 
         plot_results(lab.X_rows, lab.Y_data, y_base, y_compare, label_name)
         

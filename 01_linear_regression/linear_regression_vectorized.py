@@ -23,3 +23,24 @@ X.shape[0] — узнает количество стро
 np.ones((..., 1)) — создает матрицу из единиц
 np.c_[...] — склеивает массивы по столбцам
 '''
+
+def numpy_gd(X, Y, N, lr=100):
+    X_mean = X.mean(axis=0)  # или просто X.mean()
+    X_std = X.std(axis=0) # sigma
+    X_flat = (X - X_mean) / X_std
+
+    w = np.zeros((1, 1)) # [[0.]]
+    b = 0.0
+    losses = []
+
+    y_pred = X_flat @ w + b
+    error = y_pred - Y
+
+    dw = (2 / N) * (X_flat.T @ error) # .T - переворот матрицы (было 2х3, стало 3х2)
+    db = (2 / N) * np.sum(error)
+
+    w = w - lr * dw
+    b = b - lr * db
+
+    y_pred_original = X_flat @ w + b # [k_orig * x + b_orig for x in self.X_rows]
+    return y_pred_original

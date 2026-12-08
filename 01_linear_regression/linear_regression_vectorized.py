@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import time
 
 def generate_data(N=500):
     np.random.seed(42)
@@ -24,6 +25,14 @@ def evaluate(y_true, y_pred):
     r2 = 1 - (ss_res / ss_tot)
 
     return rmse, r2
+
+
+def run_with_timer(func, name):
+    start = time.perf_counter()
+    result = func()
+    elapsed = time.perf_counter() - start
+    print(f"{name} Затраченное время: {elapsed:.6f} сек.")
+    return result, elapsed
 
 
 # --- Обычная регрессия ---

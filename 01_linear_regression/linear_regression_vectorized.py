@@ -24,6 +24,7 @@ np.ones((..., 1)) — создает матрицу из единиц
 np.c_[...] — склеивает массивы по столбцам
 '''
 
+# --- Регрессия с Gradient descent ---
 def numpy_gd(X, Y, N, lr=0.01):
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
@@ -42,10 +43,11 @@ def numpy_gd(X, Y, N, lr=0.01):
     w = w - lr * dw
     b = b - lr * db
 
-    y_pred = X_flat @ w + b # [k_orig * x + b_orig for x in self.X_rows]
+    y_pred = X_flat @ w + b
     return y_pred
 
 
+# --- Регрессия с Stochastic Gradient descent ---
 def numpy_sgd(X, Y, N, epochs=100, lr=0.01, decay=0.95):
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
@@ -77,8 +79,50 @@ def numpy_sgd(X, Y, N, epochs=100, lr=0.01, decay=0.95):
 
         if epoch % 10 == 0:
             y_pred_all = X_flat @ w + b
-            mse = np.mean((y_pred_all - Y) ** 2) # sum((k * self.X_flat[i] + b - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
+            mse = np.mean((y_pred_all - Y) ** 2)
             losses.append(mse)
 
-    y_pred = X_flat @ w + b # [k_orig * x + b_orig for x in self.X_rows]
+    y_pred = X_flat @ w + b
+    return y_pred, losses
+
+
+# --- Регрессия с Mini-Batch Gradient descent ---
+def numpy_mbgd(X, Y, N, epochs=100, lr=0.01, decay=0.95, batch_size=32):
+    X_mean = X.mean(axis=0)  # или просто X.mean()
+    X_std = X.std(axis=0) # sigma
+    X_flat = (X - X_mean) / X_std
+
+    w = np.zeros((1, 1)) # [[0.]]
+    b = 0.0
+    losses = []
+
+    indices = np.arange(N) # Массив [0, 1, 2, ..., N-1]
+
+    for epoch in range(epochs):
+        np.random.shuffle(indices) # Перемешиваем индексы
+
+        for i in range(0, N, batch_size):
+            batch_idx = indices[i : i + batch_size]
+            len_current_batch = len(batch_idx)
+
+            xbi = X_flat[batch_idx]
+            ybi = Y[batch_idx]
+
+            y_pred = xbi @ w + b
+            error = y_pred - ybi
+
+            dw = (2 / len_current_batch) * (xbi.T @ error)
+            db = (2 / len_current_batch) * np.sum(error)
+
+            w = w - lr * dw
+            b = b - lr * db
+
+        lr *= decay
+
+        if epoch % 10 == 0:
+            y_pred_all = X_flat @ w + b
+            mse = np.mean((y_pred_all - Y) ** 2)
+            losses.append(mse)
+
+    y_pred = X_flat @ w + b
     return y_pred, losses

@@ -19,12 +19,12 @@ def numpy_ols(X, Y):
     return y_pred
 
 '''
-X.shape[0] — узнает количество стро
+X.shape[0] — узнает количество строк
 np.ones((..., 1)) — создает матрицу из единиц
 np.c_[...] — склеивает массивы по столбцам
 '''
 
-def numpy_gd(X, Y, N, lr=100):
+def numpy_gd(X, Y, N, lr=0.01):
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
@@ -42,5 +42,43 @@ def numpy_gd(X, Y, N, lr=100):
     w = w - lr * dw
     b = b - lr * db
 
-    y_pred_original = X_flat @ w + b # [k_orig * x + b_orig for x in self.X_rows]
-    return y_pred_original
+    y_pred = X_flat @ w + b # [k_orig * x + b_orig for x in self.X_rows]
+    return y_pred
+
+
+def numpy_sgd(X, Y, N, epochs=100, lr=0.01, decay=0.95):
+    X_mean = X.mean(axis=0)  # или просто X.mean()
+    X_std = X.std(axis=0) # sigma
+    X_flat = (X - X_mean) / X_std
+
+    w = np.zeros((1, 1)) # [[0.]]
+    b = 0.0
+    losses = []
+
+    indices = np.arange(N) # Массив [0, 1, 2, ..., N-1]
+
+    for epoch in range(epochs):
+        np.random.shuffle(indices) # Перемешиваем индексы
+
+        for i in indices:
+            xi = X_flat[i].reshape(1, -1) # [[..]]
+            yi = Y[i].reshape(1, -1)
+
+            y_pred = xi @ w + b
+            error = y_pred - yi
+
+            dw = 2 * (xi.T @ error)
+            db = 2 * np.sum(error)
+
+            w = w - lr * dw
+            b = b - lr * db
+
+        lr *= decay
+
+        if epoch % 10 == 0:
+            y_pred_all = X_flat @ w + b
+            mse = np.mean((y_pred_all - Y) ** 2) # sum((k * self.X_flat[i] + b - self.Y_data[i]) ** 2 for i in range(self.N)) / self.N
+            losses.append(mse)
+
+    y_pred = X_flat @ w + b # [k_orig * x + b_orig for x in self.X_rows]
+    return y_pred, losses

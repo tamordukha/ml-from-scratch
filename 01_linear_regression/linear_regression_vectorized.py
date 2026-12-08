@@ -132,3 +132,14 @@ def numpy_mbgd(X, Y, N, epochs=100, lr=0.01, decay=0.95, batch_size=32):
 
     y_pred = X_flat @ w + b
     return y_pred, losses
+
+
+def plot_results(X, Y, y_base, y_compare=None, compare_label=''):
+    plt.scatter(X, Y, color='blue', s=15, label='Исходные данные')
+    plt.plot(X, y_base, color='red', linewidth=2.5, label='Обычная регрессия (OLS)')
+    if y_compare is not None and len(y_compare) > 0:
+        plt.plot(X, y_compare, color='green', linestyle='--', linewidth=2, label=compare_label)
+    plt.xlabel('X')
+    plt.ylabel('y')
+    plt.legend()
+    plt.show()

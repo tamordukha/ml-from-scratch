@@ -9,6 +9,23 @@ def generate_data(N=500):
     return X, Y
 
 
+def evaluate(y_true, y_pred):
+    n = len(y_true)
+    mean_y = y_true.mean(axis=0)
+
+    # 1. MSE и RMSE (на сколько в среднем ошибается линия)
+    mse = np.sum((y_pred - y_true) ** 2) / n
+    rmse = np.sqrt(mse)
+
+    # 2. R^2 (насколько хорошо линия описывает данные, от 0 до 1)
+    ss_res = np.sum((y_true - y_pred) ** 2)
+    ss_tot = np.sum((y_true - mean_y) ** 2)
+    # Детерминация показывает насколько сильно поведение Y определяется переменной X. Это доля ошибки, которая осталась у модели по сравнению с арифм. Y
+    r2 = 1 - (ss_res / ss_tot)
+
+    return rmse, r2
+
+
 # --- Обычная регрессия ---
 def numpy_ols(X, Y):
     # Матричная формула: w = (X^T X)^(-1) X^T Y

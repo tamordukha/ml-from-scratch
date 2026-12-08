@@ -1,9 +1,10 @@
 import numpy as np
+import matplotlib.pyplot as plt
 
-def generate_data(N):
+def generate_data(N=500):
     np.random.seed(42)
     X = np.random.uniform(1000, 1500, size=(N, 1)) # форма (500, 1)
-    noise = np.random.normal(0, 100, size=(N, 1))  # шум
+    noise = np.random.normal(0, 200, size=(N, 1))  # шум
     Y = 2.0 * X + 1.0 + noise
     return X, Y
 
@@ -25,7 +26,7 @@ np.c_[...] — склеивает массивы по столбцам
 '''
 
 # --- Регрессия с Gradient descent ---
-def numpy_gd(X, Y, N, lr=0.01):
+def numpy_gd(X, Y, N, epochs=100, lr=0.01):
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
@@ -34,17 +35,22 @@ def numpy_gd(X, Y, N, lr=0.01):
     b = 0.0
     losses = []
 
+    for epoch in range(epochs):
+        y_pred = X_flat @ w + b
+        error = y_pred - Y
+
+        dw = (2 / N) * (X_flat.T @ error) # .T - переворот матрицы (было 2х3, стало 3х2)
+        db = (2 / N) * np.sum(error)
+
+        w = w - lr * dw
+        b = b - lr * db
+
+        if epoch % 10 == 0:
+            mse = np.mean(error ** 2)
+            losses.append(mse)
+
     y_pred = X_flat @ w + b
-    error = y_pred - Y
-
-    dw = (2 / N) * (X_flat.T @ error) # .T - переворот матрицы (было 2х3, стало 3х2)
-    db = (2 / N) * np.sum(error)
-
-    w = w - lr * dw
-    b = b - lr * db
-
-    y_pred = X_flat @ w + b
-    return y_pred
+    return y_pred, losses
 
 
 # --- Регрессия с Stochastic Gradient descent ---

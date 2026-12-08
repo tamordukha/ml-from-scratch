@@ -160,3 +160,16 @@ def plot_results(X, Y, y_base, y_compare=None, compare_label=''):
     plt.ylabel('y')
     plt.legend()
     plt.show()
+
+
+def plot_loss(losses, title="График падения ошибки (Loss Curve)"):
+    epochs_axis = [i * 10 for i in range(len(losses))]
+
+    plt.figure(figsize=(8, 4))
+    plt.plot(epochs_axis, losses, color='purple', linewidth=2, label='MSE Loss')
+    plt.title(title)
+    plt.xlabel('Эпоха (Epoch)')
+    plt.ylabel('Ошибка (MSE)')
+    plt.grid(True, linestyle='--', alpha=0.6)
+    plt.legend()
+    plt.show()

@@ -27,6 +27,17 @@ def evaluate(y_true, y_pred):
     return rmse, r2
 
 
+# --- Пробует разную длину шагов (lr) ----
+def gd_experiment(func, lrs=(0.001, 0.01, 0.1, 1.0), epochs=100):
+    results = {}
+
+    for lr in lrs:
+        y_pred, losses = func(lr=lr, epochs=epochs)
+        results[lr] = losses
+
+    return results
+
+
 def run_with_timer(func, name):
     start = time.perf_counter()
     result = func()
@@ -181,4 +192,15 @@ def plot_loss(losses, title="График падения ошибки (Loss Curv
     plt.ylabel('Ошибка (MSE)')
     plt.grid(True, linestyle='--', alpha=0.6)
     plt.legend()
+    plt.show()
+
+
+def plot_lr_experiment(results): 
+    for lr, losses in results.items():
+        plt.plot(losses, label=f'lr={lr}')
+    plt.yscale('log')
+    plt.xlabel('epoch')
+    plt.ylabel('MSE (log scale)')
+    plt.legend()
+    plt.title('GD: loss vs epoch для разных learning rate')
     plt.show()

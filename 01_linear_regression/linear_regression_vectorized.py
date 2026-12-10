@@ -2,10 +2,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 import time
 
-def generate_data(N=500):
+def generate_data(N=500, low=1000, high=1500, noise=200):
     np.random.seed(42)
-    X = np.random.uniform(1000, 1500, size=(N, 1)) # форма (500, 1)
-    noise = np.random.normal(0, 200, size=(N, 1))  # шум
+    X = np.random.uniform(low, high, size=(N, 1))
+    noise = np.random.normal(0, noise, size=(N, 1))
     Y = 2.0 * X + 1.0 + noise
     return X, Y
 
@@ -28,11 +28,11 @@ def evaluate(y_true, y_pred):
 
 
 # --- Пробует разную длину шагов (lr) ----
-def gd_experiment(func, lrs=(0.001, 0.01, 0.1, 1.0), epochs=100):
+def gd_experiment(X, Y, func, lrs=(0.001, 0.01, 0.1, 1.0)):
     results = {}
 
     for lr in lrs:
-        y_pred, losses = func(lr=lr, epochs=epochs)
+        y_pred, losses = func(X, Y, lr=lr)
         results[lr] = losses
 
     return results
@@ -63,7 +63,8 @@ np.c_[...] — склеивает массивы по столбцам
 '''
 
 # --- Регрессия с Gradient descent ---
-def numpy_gd(X, Y, N, epochs=100, lr=0.01):
+def numpy_gd(X, Y, epochs=100, lr=0.01, **kwargs):
+    N = len(Y)
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
@@ -82,16 +83,16 @@ def numpy_gd(X, Y, N, epochs=100, lr=0.01):
         w = w - lr * dw
         b = b - lr * db
 
-        if epoch % 10 == 0:
-            mse = np.mean(error ** 2)
-            losses.append(mse)
+        mse = np.mean(error ** 2)
+        losses.append(mse)
 
     y_pred = X_flat @ w + b
     return y_pred, losses
 
 
 # --- Регрессия с Stochastic Gradient descent ---
-def numpy_sgd(X, Y, N, epochs=100, lr=0.01, decay=0.95):
+def numpy_sgd(X, Y, epochs=100, lr=0.01, decay=0.95, **kwargs):
+    N = len(Y)
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
@@ -120,17 +121,17 @@ def numpy_sgd(X, Y, N, epochs=100, lr=0.01, decay=0.95):
 
         lr *= decay
 
-        if epoch % 10 == 0:
-            y_pred_all = X_flat @ w + b
-            mse = np.mean((y_pred_all - Y) ** 2)
-            losses.append(mse)
+        y_pred_all = X_flat @ w + b
+        mse = np.mean((y_pred_all - Y) ** 2)
+        losses.append(mse)
 
     y_pred = X_flat @ w + b
     return y_pred, losses
 
 
 # --- Регрессия с Mini-Batch Gradient descent ---
-def numpy_mbgd(X, Y, N, epochs=100, lr=0.01, decay=0.95, batch_size=32):
+def numpy_mbgd(X, Y, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
+    N = len(Y)
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
@@ -162,10 +163,9 @@ def numpy_mbgd(X, Y, N, epochs=100, lr=0.01, decay=0.95, batch_size=32):
 
         lr *= decay
 
-        if epoch % 10 == 0:
-            y_pred_all = X_flat @ w + b
-            mse = np.mean((y_pred_all - Y) ** 2)
-            losses.append(mse)
+        y_pred_all = X_flat @ w + b
+        mse = np.mean((y_pred_all - Y) ** 2)
+        losses.append(mse)
 
     y_pred = X_flat @ w + b
     return y_pred, losses
@@ -183,7 +183,7 @@ def plot_results(X, Y, y_base, y_compare=None, compare_label=''):
 
 
 def plot_loss(losses, title="График падения ошибки (Loss Curve)"):
-    epochs_axis = [i * 10 for i in range(len(losses))]
+    epochs_axis = [i for i in range(len(losses))]
 
     plt.figure(figsize=(8, 4))
     plt.plot(epochs_axis, losses, color='purple', linewidth=2, label='MSE Loss')
@@ -204,3 +204,108 @@ def plot_lr_experiment(results):
     plt.legend()
     plt.title('GD: loss vs epoch для разных learning rate')
     plt.show()
+
+
+def parse_args(raw_input):
+    FLAGS = {"--lr", "-p", "--plot-lr"}
+    ALLOWED_KEYS = {"N", "high", "low", "lr", "epochs", "noise", "decay", "batch_size"}
+
+    if not raw_input or not raw_input.strip():
+        return "", {}, False
+
+    plot_lr = False
+    params = {}
+    remaining_tokens = []
+
+    for token in raw_input.split():
+        if token in FLAGS:
+            plot_lr = True
+            continue
+        
+        if "=" in token:
+            key, value = token.split("=")
+            if key in ALLOWED_KEYS:
+                try:
+                    params[key] = float(value) if '.' in value else int(value)
+                    continue
+                except ValueError:
+                    pass
+        
+        remaining_tokens.append(token)
+
+    command = " ".join(remaining_tokens)
+    return command, params, plot_lr
+
+
+def main():
+    print("\n====== LINEAR REGRESSION ======")
+    print("- ols    (exact analytical formula)")
+    print("- gd     (full dataset per step)")
+    print("- sgd    (1 random sample per step)")
+    print("- mbgd   (small batches per step)")
+    print("- exit")
+
+    print("\nOptions:")
+    print("  --lr, -p, --plot-lr  (add to any GD command to see learning rate experiment)")
+
+    print("\nAvailable parameters (use key=value after command):")
+    print("  Data:  N=500 low=1000 high=1500 noise=100")
+    print("  Model: lr=0.01 epochs=100 decay=0.95 batch_size=32")
+    
+    print("\nExamples:")
+    print("  gd --lr")
+    print("  sgd lr=0.001 epochs=200")
+    print("  mbgd lr=0.05 decay=0.9 N=1000 low=500 high=2000\n")
+
+    commands = {
+        "ols":  (numpy_ols, None,       ""),
+        "gd":   (numpy_ols, numpy_gd,   "GD"),
+        "sgd":  (numpy_ols, numpy_sgd,  "SGD"),
+        "mbgd": (numpy_ols, numpy_mbgd, "MBGD")
+    }
+
+    while True:
+
+        raw_input = input("\nEnter command: ").strip()
+        if raw_input == "exit":
+            break
+
+        command, kwargs, plot_lr = parse_args(raw_input)
+        print(len(command), command, kwargs)
+        if command not in commands:
+            print("Try again.")
+            continue
+
+        base_fn, compare_fn, label_name = commands[command]
+
+        data_keys = ("N", "low", "high", "noise")
+        data_kwargs = {k: v for k, v in kwargs.items() if k in data_keys}
+        data_model = {k: v for k, v in kwargs.items() if k not in data_keys}
+
+        X, Y = generate_data(**data_kwargs)
+
+        y_base, elapsed_base = run_with_timer(lambda: base_fn(X, Y), f"BASE ({base_fn.__name__})") 
+
+        if compare_fn:
+            result_compare, elapsed_compare = run_with_timer(lambda: compare_fn(X, Y, **data_model), label_name) # result - это кортеж (y_pred, losses)
+            y_compare, losses = result_compare
+        else:
+            y_compare, losses = None, None
+
+        rmse_base, r2_base = evaluate(Y, y_base)
+        print(f"BASE (OLS)   -> Ошибка (RMSE): {rmse_base:.4f} | Точность (R²): {r2_base:.4f}")
+
+        if y_compare is not None and losses is not None:
+            rmse_comp, r2_comp = evaluate(Y, y_compare)
+            print(f"{label_name:<11} -> Ошибка (RMSE): {rmse_comp:.4f} | Точность (R²): {r2_comp:.4f}")
+            plot_loss(losses, title="График падения ошибки (Loss Curve)")
+
+            if plot_lr:
+                lr_history = gd_experiment(X, Y, compare_fn)
+                plot_lr_experiment(lr_history)
+
+        plot_results(X, Y, y_base, y_compare, label_name)
+        
+
+if __name__ == "__main__":
+    main()

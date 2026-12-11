@@ -206,9 +206,11 @@ def plot_lr_experiment(results):
     plt.show()
 
 
-def parse_args(raw_input):
+def parse_args(raw_input, allowed_keys=None):
     FLAGS = {"--lr", "-p", "--plot-lr"}
-    ALLOWED_KEYS = {"N", "high", "low", "lr", "epochs", "noise", "decay", "batch_size"}
+
+    if not allowed_keys:
+        allowed_keys = {"lr", "epochs", "decay", "batch_size"}
 
     if not raw_input or not raw_input.strip():
         return "", {}, False
@@ -224,7 +226,7 @@ def parse_args(raw_input):
         
         if "=" in token:
             key, value = token.split("=")
-            if key in ALLOWED_KEYS:
+            if key in allowed_keys:
                 try:
                     params[key] = float(value) if '.' in value else int(value)
                     continue
@@ -235,6 +237,27 @@ def parse_args(raw_input):
 
     command = " ".join(remaining_tokens)
     return command, params, plot_lr
+
+
+def update_data_params(raw_input, current_data_params):
+    DATA_KEYS = current_data_params.keys()
+    args_str = raw_input.replace("set data", "").strip()
+
+    if not args_str:
+        return current_data_params
+
+    _, new_params, _ = parse_args(args_str, allowed_keys=DATA_KEYS)
+
+    updated = current_data_params.copy()
+    updated.update(new_params)
+    
+    updated['N'] = int(updated.get('N', 500))
+    updated['low'] = float(updated.get('low', 1000.0))
+    updated['high'] = float(updated.get('high', 1500.0))
+    updated['noise'] = float(updated.get('noise', 200.0))
+    
+    print(f"Data configured: {updated}")
+    return updated
 
 
 def main():
@@ -248,14 +271,18 @@ def main():
     print("\nOptions:")
     print("  --lr, -p, --plot-lr  (add to any GD command to see learning rate experiment)")
 
-    print("\nAvailable parameters (use key=value after command):")
-    print("  Data:  N=500 low=1000 high=1500 noise=100")
+    print("\nCommands:")
+    print("  set data <params>    (configure dataset, persists during session)")
+    print("  <model> <params>     (train a model with specific hyperparameters)")
+
+    print("\nAvailable parameters:")
+    print("  Data:  N=500 low=1000 high=1500 noise=200")
     print("  Model: lr=0.01 epochs=100 decay=0.95 batch_size=32")
     
     print("\nExamples:")
-    print("  gd --lr")
-    print("  sgd lr=0.001 epochs=200")
-    print("  mbgd lr=0.05 decay=0.9 N=1000 low=500 high=2000\n")
+    print("  set data N=1000 low=500 high=1000")
+    print("  gd lr=0.05 epochs=200")
+    print("  sgd --lr\n")
 
     commands = {
         "ols":  (numpy_ols, None,       ""),
@@ -264,25 +291,27 @@ def main():
         "mbgd": (numpy_ols, numpy_mbgd, "MBGD")
     }
 
+    data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200}
+
     while True:
 
         raw_input = input("\nEnter command: ").strip()
         if raw_input == "exit":
             break
 
+        if raw_input.startswith("set data"):
+            data_params = update_data_params(raw_input, data_params)
+            continue
+
         command, kwargs, plot_lr = parse_args(raw_input)
-        print(len(command), command, kwargs)
         if command not in commands:
             print("Try again.")
             continue
 
         base_fn, compare_fn, label_name = commands[command]
+        data_model = {k: v for k, v in kwargs.items() if k not in data_params}
 
-        data_keys = ("N", "low", "high", "noise")
-        data_kwargs = {k: v for k, v in kwargs.items() if k in data_keys}
-        data_model = {k: v for k, v in kwargs.items() if k not in data_keys}
-
-        X, Y = generate_data(**data_kwargs)
+        X, Y = generate_data(**data_params)
 
         y_base, elapsed_base = run_with_timer(lambda: base_fn(X, Y), f"BASE ({base_fn.__name__})") 
 
@@ -305,7 +334,7 @@ def main():
                 plot_lr_experiment(lr_history)
 
         plot_results(X, Y, y_base, y_compare, label_name)
-        
+
 
 if __name__ == "__main__":
     main()

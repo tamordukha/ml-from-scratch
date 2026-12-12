@@ -2,11 +2,15 @@ import numpy as np
 import matplotlib.pyplot as plt
 import time
 
-def generate_data(N=500, low=1000, high=1500, noise=200):
+def generate_data(N=500, low=1000.0, high=1500.0, noise=200.0, n_features=1):
     np.random.seed(42)
-    X = np.random.uniform(low, high, size=(N, 1))
+    X = np.random.uniform(low, high, size=(N, n_features))
+
+    # Создаем случайные истинные веса для каждого признака, например [2.0, -1.5, ...]
+    true_weights = np.random.uniform(1.0, 5.0, size=(n_features, 1))
+
     noise = np.random.normal(0, noise, size=(N, 1))
-    Y = 2.0 * X + 1.0 + noise
+    Y = X @ true_weights + 1.0 + noise
     return X, Y
 
 
@@ -54,7 +58,7 @@ def numpy_ols(X, Y):
     X_b = np.c_[np.ones((X.shape[0], 1)), X]
     w, _, _, _ = np.linalg.lstsq(X_b, Y, rcond=None)
     y_pred = X_b @ w
-    return y_pred
+    return y_pred, w
 
 '''
 X.shape[0] — узнает количество строк
@@ -65,17 +69,18 @@ np.c_[...] — склеивает массивы по столбцам
 # --- Регрессия с Gradient descent ---
 def numpy_gd(X, Y, epochs=100, lr=0.01, **kwargs):
     N = len(Y)
+    n_features = X.shape[1]
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
 
-    w = np.zeros((1, 1)) # [[0.]]
-    b = 0.0
+    w = np.zeros((n_features, 1))
+    b = 0.0 # ()
     losses = []
 
     for epoch in range(epochs):
         y_pred = X_flat @ w + b
-        error = y_pred - Y
+        error = y_pred - Y 
 
         dw = (2 / N) * (X_flat.T @ error) # .T - переворот матрицы (было 2х3, стало 3х2)
         db = (2 / N) * np.sum(error)
@@ -87,17 +92,26 @@ def numpy_gd(X, Y, epochs=100, lr=0.01, **kwargs):
         losses.append(mse)
 
     y_pred = X_flat @ w + b
-    return y_pred, losses
+
+    # Пересчет весов в исходный масштаб X
+    w_orig = w / X_std.reshape(-1, 1)
+    b_orig = b - np.sum((X_mean / X_std).reshape(-1, 1) * w)
+    
+    weights = np.vstack([[b_orig], w_orig]) # надо превратить из скаляр (1) в матрицу (1, 1) и тогда уже склеить
+
+    return y_pred, losses, weights
 
 
 # --- Регрессия с Stochastic Gradient descent ---
 def numpy_sgd(X, Y, epochs=100, lr=0.01, decay=0.95, **kwargs):
     N = len(Y)
+    n_features = X.shape[1]
+
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
 
-    w = np.zeros((1, 1)) # [[0.]]
+    w = np.zeros((n_features, 1)) # [[0., ...]]
     b = 0.0
     losses = []
 
@@ -126,17 +140,26 @@ def numpy_sgd(X, Y, epochs=100, lr=0.01, decay=0.95, **kwargs):
         losses.append(mse)
 
     y_pred = X_flat @ w + b
-    return y_pred, losses
+
+    # Пересчет весов в исходный масштаб X
+    w_orig = w / X_std.reshape(-1, 1)
+    b_orig = b - np.sum((X_mean / X_std).reshape(-1, 1) * w)
+    
+    weights = np.vstack([[b_orig], w_orig]) # надо превратить из скаляр (1) в матрицу (1, 1) и тогда уже склеить
+
+    return y_pred, losses, weights
 
 
 # --- Регрессия с Mini-Batch Gradient descent ---
 def numpy_mbgd(X, Y, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
     N = len(Y)
+    n_features = X.shape[1]
+
     X_mean = X.mean(axis=0)  # или просто X.mean()
     X_std = X.std(axis=0) # sigma
     X_flat = (X - X_mean) / X_std
 
-    w = np.zeros((1, 1)) # [[0.]]
+    w = np.zeros((n_features, 1)) # [[0., ...]]
     b = 0.0
     losses = []
 
@@ -168,18 +191,60 @@ def numpy_mbgd(X, Y, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
         losses.append(mse)
 
     y_pred = X_flat @ w + b
-    return y_pred, losses
+
+    # Пересчет весов в исходный масштаб X
+    w_orig = w / X_std.reshape(-1, 1)
+    b_orig = b - np.sum((X_mean / X_std).reshape(-1, 1) * w)
+    
+    weights = np.vstack([[b_orig], w_orig]) # надо превратить из скаляр (1) в матрицу (1, 1) и тогда уже склеить
+
+    return y_pred, losses, weights
 
 
-def plot_results(X, Y, y_base, y_compare=None, compare_label=''):
-    plt.scatter(X, Y, color='blue', s=15, label='Исходные данные')
-    plt.plot(X, y_base, color='red', linewidth=2.5, label='Обычная регрессия (OLS)')
-    if y_compare is not None and len(y_compare) > 0:
-        plt.plot(X, y_compare, color='green', linestyle='--', linewidth=2, label=compare_label)
-    plt.xlabel('X')
-    plt.ylabel('y')
-    plt.legend()
-    plt.show()
+def plot_results(X, Y, w_base, y_base, w_compare=None, y_compare=None, compare_label=''):
+    n_features = X.shape[1]
+
+    if n_features == 1:
+        plt.scatter(X, Y, color='blue', s=15, label='Исходные данные')
+        plt.plot(X, y_base, color='red', linewidth=2.5, label='Обычная регрессия (OLS)')
+        if y_compare is not None and len(y_compare) > 0:
+            plt.plot(X, y_compare, color='green', linestyle='--', linewidth=2, label=compare_label)
+        plt.xlabel('X')
+        plt.ylabel('y')
+        plt.legend()
+        plt.show()
+
+    elif n_features == 2 and w_base is not None:
+        fig = plt.figure()
+        ax = fig.add_subplot(111, projection='3d')
+
+        ax.scatter(X[:, 0], X[:, 1], Y, s=5, color='blue', label='Исходные данные')
+
+        X1, X2 = np.meshgrid(
+            np.linspace(X[:, 0].min(), X[:, 0].max(), 20),
+            np.linspace(X[:, 1].min(), X[:, 1].max(), 20)
+        )
+
+        b_base = w_base[0, 0]
+        w1_base = w_base[1, 0]
+        w2_base = w_base[2, 0]
+
+        Y_pred_surface_base = w1_base*X1 + w2_base*X2 + b_base # k1 * X1 + k2 * X2 + b
+        ax.plot_surface(X1, X2, Y_pred_surface_base, color='red', alpha=0.5)
+
+        if w_compare is not None:
+            b_compare = w_compare[0, 0]
+            w1_compare = w_compare[1, 0]
+            w2_compare = w_compare[2, 0]
+
+            Y_pred_surface_compare = w1_compare*X1 + w2_compare*X2 + b_compare
+            ax.plot_surface(X1, X2, Y_pred_surface_compare, color='green', linestyle='--', alpha=0.75)
+
+        ax.set_xlabel('X1')
+        ax.set_ylabel('X2')
+        ax.set_zlabel('y')
+        ax.legend()
+        plt.show()
 
 
 def plot_loss(losses, title="График падения ошибки (Loss Curve)"):
@@ -276,7 +341,7 @@ def main():
     print("  <model> <params>     (train a model with specific hyperparameters)")
 
     print("\nAvailable parameters:")
-    print("  Data:  N=500 low=1000 high=1500 noise=200")
+    print("  Data:  N=500 low=1000 high=1500 noise=200, n_features=1")
     print("  Model: lr=0.01 epochs=100 decay=0.95 batch_size=32")
     
     print("\nExamples:")
@@ -291,7 +356,7 @@ def main():
         "mbgd": (numpy_ols, numpy_mbgd, "MBGD")
     }
 
-    data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200}
+    data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1}
 
     while True:
 
@@ -313,13 +378,14 @@ def main():
 
         X, Y = generate_data(**data_params)
 
-        y_base, elapsed_base = run_with_timer(lambda: base_fn(X, Y), f"BASE ({base_fn.__name__})") 
+        result_base, elapsed_base = run_with_timer(lambda: base_fn(X, Y), f"BASE ({base_fn.__name__})") # result - это кортеж (y_pred, w)
+        y_base, w_base = result_base
 
         if compare_fn:
-            result_compare, elapsed_compare = run_with_timer(lambda: compare_fn(X, Y, **data_model), label_name) # result - это кортеж (y_pred, losses)
-            y_compare, losses = result_compare
+            result_compare, elapsed_compare = run_with_timer(lambda: compare_fn(X, Y, **data_model), label_name) # result - это кортеж (y_pred, losses, w)
+            y_compare, losses, w_compare = result_compare
         else:
-            y_compare, losses = None, None
+            y_compare, losses, w_compare = None, None, None
 
         rmse_base, r2_base = evaluate(Y, y_base)
         print(f"BASE (OLS)   -> Ошибка (RMSE): {rmse_base:.4f} | Точность (R²): {r2_base:.4f}")
@@ -333,7 +399,7 @@ def main():
                 lr_history = gd_experiment(X, Y, compare_fn)
                 plot_lr_experiment(lr_history)
 
-        plot_results(X, Y, y_base, y_compare, label_name)
+        plot_results(X, Y, w_base, y_base, w_compare, y_compare, label_name)
 
 
 if __name__ == "__main__":

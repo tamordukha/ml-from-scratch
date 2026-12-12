@@ -36,7 +36,7 @@ def gd_experiment(X, Y, func, lrs=(0.001, 0.01, 0.1, 1.0)):
     results = {}
 
     for lr in lrs:
-        y_pred, losses = func(X, Y, lr=lr)
+        y_pred, losses, _ = func(X, Y, lr=lr)
         results[lr] = losses
 
     return results

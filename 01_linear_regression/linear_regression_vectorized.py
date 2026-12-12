@@ -327,12 +327,13 @@ def update_data_params(raw_input, current_data_params):
 
 def reset_data_params(raw_input, current_data_params):
     DATA_KEYS = current_data_params.keys()
+    base_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1}
+
     args_str = raw_input.replace("reset data", "").strip()
 
     if not args_str:
-        return current_data_params
+        return base_params
 
-    base_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1}
     updated = current_data_params.copy()
 
     for key in args_str.split():

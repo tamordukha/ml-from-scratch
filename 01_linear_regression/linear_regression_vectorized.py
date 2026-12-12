@@ -325,20 +325,39 @@ def update_data_params(raw_input, current_data_params):
     return updated
 
 
+def reset_data_params(raw_input, current_data_params):
+    DATA_KEYS = current_data_params.keys()
+    args_str = raw_input.replace("reset data", "").strip()
+
+    if not args_str:
+        return current_data_params
+
+    base_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1}
+    updated = current_data_params.copy()
+
+    for key in args_str.split():
+        if key in base_params:
+            updated[key] = base_params[key]
+        
+    print(f"Data configured cleared: {updated}")
+    return updated
+
+
 def main():
     print("\n====== LINEAR REGRESSION ======")
     print("- ols    (exact analytical formula)")
     print("- gd     (full dataset per step)")
     print("- sgd    (1 random sample per step)")
     print("- mbgd   (small batches per step)")
-    print("- exit")
 
     print("\nOptions:")
     print("  --lr, -p, --plot-lr  (add to any GD command to see learning rate experiment)")
 
     print("\nCommands:")
     print("  set data <params>    (configure dataset, persists during session)")
+    print("  reset data <params>  (clear saved dataset, revert to defaults)")
     print("  <model> <params>     (train a model with specific hyperparameters)")
+    print("  exit")
 
     print("\nAvailable parameters:")
     print("  Data:  N=500 low=1000 high=1500 noise=200, n_features=1")
@@ -366,6 +385,10 @@ def main():
 
         if raw_input.startswith("set data"):
             data_params = update_data_params(raw_input, data_params)
+            continue
+
+        if raw_input.startswith("reset data"):
+            data_params = reset_data_params(raw_input, data_params)
             continue
 
         command, kwargs, plot_lr = parse_args(raw_input)

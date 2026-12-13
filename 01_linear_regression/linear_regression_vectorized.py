@@ -49,6 +49,22 @@ def run_with_timer(func, name):
     print(f"{name} Затраченное время: {elapsed:.6f} сек.")
     return result, elapsed
 
+# --- Обычная регрессия с питоновским умножением матриц ---
+def numpy_ols_naive(X, Y):
+    # 1. Добавляем столбец единиц
+    X_b = np.c_[np.ones((X.shape[0], 1)), X]
+    
+    # 2. Считаем X^T X
+    XTX = X_b.T @ X_b
+    
+    # 3. Считаем обратную матрицу (тут может быть ошибка, если матрица вырождена)
+    XTX_inv = np.linalg.pinv(XTX) # Используем pinv (псевдообратную), чтобы не упасть с ошибкой
+
+    w = XTX_inv @ X_b.T @ Y
+    
+    y_pred = X_b @ w
+    return y_pred, w
+
 
 # --- Обычная регрессия ---
 def numpy_ols(X, Y):
@@ -346,10 +362,11 @@ def reset_data_params(raw_input, current_data_params):
 
 def main():
     print("\n====== LINEAR REGRESSION ======")
-    print("- ols    (exact analytical formula)")
-    print("- gd     (full dataset per step)")
-    print("- sgd    (1 random sample per step)")
-    print("- mbgd   (small batches per step)")
+    print("- ols naive (classic formula, uses pinv)")
+    print("- ols       (exact analytical formula)")
+    print("- gd        (full dataset per step)")
+    print("- sgd       (1 random sample per step)")
+    print("- mbgd      (small batches per step)")
 
     print("\nOptions:")
     print("  --lr, -p, --plot-lr  (add to any GD command to see learning rate experiment)")
@@ -370,10 +387,11 @@ def main():
     print("  sgd --lr\n")
 
     commands = {
-        "ols":  (numpy_ols, None,       ""),
-        "gd":   (numpy_ols, numpy_gd,   "GD"),
-        "sgd":  (numpy_ols, numpy_sgd,  "SGD"),
-        "mbgd": (numpy_ols, numpy_mbgd, "MBGD")
+        "ols naive": (numpy_ols_naive, None,       ""),
+        "ols":       (numpy_ols,       None,       ""),
+        "gd":        (numpy_ols,       numpy_gd,   "GD"),
+        "sgd":       (numpy_ols,       numpy_sgd,  "SGD"),
+        "mbgd":      (numpy_ols,       numpy_mbgd, "MBGD")
     }
 
     data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1}

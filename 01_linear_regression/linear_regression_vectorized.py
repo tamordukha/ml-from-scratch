@@ -269,6 +269,7 @@ def plot_loss(losses, title="График падения ошибки (Loss Curv
     plt.figure(figsize=(8, 4))
     plt.plot(epochs_axis, losses, color='purple', linewidth=2, label='MSE Loss')
     plt.title(title)
+    plt.yscale('log')
     plt.xlabel('Эпоха (Epoch)')
     plt.ylabel('Ошибка (MSE)')
     plt.grid(True, linestyle='--', alpha=0.6)

@@ -1,5 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
+from sklearn.model_selection import train_test_split
+import math
 import time
 
 def generate_data(N=500, low=1000.0, high=1500.0, noise=200.0, n_features=1):
@@ -50,31 +52,40 @@ def run_with_timer(func, name):
     return result, elapsed
 
 # --- Обычная регрессия с питоновским умножением матриц ---
-def numpy_ols_naive(X, Y):
-    # 1. Добавляем столбец единиц
-    X_b = np.c_[np.ones((X.shape[0], 1)), X]
+def numpy_ols_naive(X_train, Y_train, X_test):
+    # --- Train ---
+    X_b_train = np.c_[np.ones((X_train.shape[0], 1)), X_train] # Добавляет столбец единиц
+    XTX = X_b_train.T @ X_b_train # Считаем X^T X
     
-    # 2. Считаем X^T X
-    XTX = X_b.T @ X_b
-    
-    # 3. Считаем обратную матрицу (тут может быть ошибка, если матрица вырождена)
+    # Считает обратную матрицу (тут может быть ошибка, если матрица вырождена)
     XTX_inv = np.linalg.pinv(XTX) # Используем pinv (псевдообратную), чтобы не упасть с ошибкой
-
-    w = XTX_inv @ X_b.T @ Y
+    w = XTX_inv @ X_b_train.T @ Y_train
     
-    y_pred = X_b @ w
-    return y_pred, w
+    y_pred_train = X_b_train @ w
+
+    # --- Test ---
+    X_b_test = np.c_[np.ones((X_test.shape[0], 1)), X_test]
+    y_pred_test = X_b_test @ w
+
+    return y_pred_train, y_pred_test, w
 
 
 # --- Обычная регрессия ---
-def numpy_ols(X, Y):
+def numpy_ols(X_train, Y_train, X_test):
     # Матричная формула: w = (X^T X)^(-1) X^T Y
     # np.linalg.lstsq - самый надежный способ в numpy решить это
     # Добавляем столбец из единиц для свободного члена (bias)
-    X_b = np.c_[np.ones((X.shape[0], 1)), X]
-    w, _, _, _ = np.linalg.lstsq(X_b, Y, rcond=None)
-    y_pred = X_b @ w
-    return y_pred, w
+
+    # --- Train ---
+    X_b_train = np.c_[np.ones((X_train.shape[0], 1)), X_train]
+    w, _, _, _ = np.linalg.lstsq(X_b_train, Y_train, rcond=None)
+    y_pred_train = X_b_train @ w
+
+    # --- Test ---
+    X_b_test = np.c_[np.ones((X_test.shape[0], 1)), X_test]
+    y_pred_test = X_b_test @ w
+
+    return y_pred_train, y_pred_test, w
 
 '''
 X.shape[0] — узнает количество строк
@@ -83,12 +94,14 @@ np.c_[...] — склеивает массивы по столбцам
 '''
 
 # --- Регрессия с Gradient descent ---
-def numpy_gd(X, Y, epochs=100, lr=0.01, **kwargs):
-    N = len(Y)
-    n_features = X.shape[1]
-    X_mean = X.mean(axis=0)  # или просто X.mean()
-    X_std = X.std(axis=0) # sigma
-    X_flat = (X - X_mean) / X_std
+def numpy_gd(X_train, Y_train, X_test, epochs=100, lr=0.01, **kwargs):
+    # -- Train --
+    N = len(Y_train)
+    n_features = X_train.shape[1]
+
+    X_mean = X_train.mean(axis=0)  # или просто X.mean()
+    X_std = X_train.std(axis=0) # sigma
+    X_flat = (X_train - X_mean) / X_std
 
     w = np.zeros((n_features, 1))
     b = 0.0 # ()
@@ -96,7 +109,7 @@ def numpy_gd(X, Y, epochs=100, lr=0.01, **kwargs):
 
     for epoch in range(epochs):
         y_pred = X_flat @ w + b
-        error = y_pred - Y 
+        error = y_pred - Y_train 
 
         dw = (2 / N) * (X_flat.T @ error) # .T - переворот матрицы (было 2х3, стало 3х2)
         db = (2 / N) * np.sum(error)
@@ -107,25 +120,27 @@ def numpy_gd(X, Y, epochs=100, lr=0.01, **kwargs):
         mse = np.mean(error ** 2)
         losses.append(mse)
 
-    y_pred = X_flat @ w + b
+    y_pred_train = X_flat @ w + b
 
-    # Пересчет весов в исходный масштаб X
+    # -- Test --
     w_orig = w / X_std.reshape(-1, 1)
     b_orig = b - np.sum((X_mean / X_std).reshape(-1, 1) * w)
-    
+
+    y_pred_test = X_test @ w_orig + b_orig
     weights = np.vstack([[b_orig], w_orig]) # надо превратить из скаляр (1) в матрицу (1, 1) и тогда уже склеить
 
-    return y_pred, losses, weights
+    return y_pred_train, y_pred_test, losses, weights
 
 
 # --- Регрессия с Stochastic Gradient descent ---
-def numpy_sgd(X, Y, epochs=100, lr=0.01, decay=0.95, **kwargs):
-    N = len(Y)
-    n_features = X.shape[1]
+def numpy_sgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, **kwargs):
+    # -- Train --
+    N = len(Y_train)
+    n_features = X_train.shape[1]
 
-    X_mean = X.mean(axis=0)  # или просто X.mean()
-    X_std = X.std(axis=0) # sigma
-    X_flat = (X - X_mean) / X_std
+    X_mean = X_train.mean(axis=0)  # или просто X.mean()
+    X_std = X_train.std(axis=0) # sigma
+    X_flat = (X_train - X_mean) / X_std
 
     w = np.zeros((n_features, 1)) # [[0., ...]]
     b = 0.0
@@ -138,7 +153,7 @@ def numpy_sgd(X, Y, epochs=100, lr=0.01, decay=0.95, **kwargs):
 
         for i in indices:
             xi = X_flat[i].reshape(1, -1) # [[..]]
-            yi = Y[i].reshape(1, -1)
+            yi = Y_train[i].reshape(1, -1)
 
             y_pred = xi @ w + b
             error = y_pred - yi
@@ -152,28 +167,30 @@ def numpy_sgd(X, Y, epochs=100, lr=0.01, decay=0.95, **kwargs):
         lr *= decay
 
         y_pred_all = X_flat @ w + b
-        mse = np.mean((y_pred_all - Y) ** 2)
+        mse = np.mean((y_pred_all - Y_train) ** 2)
         losses.append(mse)
 
-    y_pred = X_flat @ w + b
+    y_pred_train = X_flat @ w + b
 
-    # Пересчет весов в исходный масштаб X
+    # -- Test --
     w_orig = w / X_std.reshape(-1, 1)
     b_orig = b - np.sum((X_mean / X_std).reshape(-1, 1) * w)
-    
+
+    y_pred_test = X_test @ w_orig + b_orig
     weights = np.vstack([[b_orig], w_orig]) # надо превратить из скаляр (1) в матрицу (1, 1) и тогда уже склеить
 
-    return y_pred, losses, weights
+    return y_pred_train, y_pred_test, losses, weights
 
 
 # --- Регрессия с Mini-Batch Gradient descent ---
-def numpy_mbgd(X, Y, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
-    N = len(Y)
-    n_features = X.shape[1]
+def numpy_mbgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
+    # -- Train --
+    N = len(Y_train)
+    n_features = X_train.shape[1]
 
-    X_mean = X.mean(axis=0)  # или просто X.mean()
-    X_std = X.std(axis=0) # sigma
-    X_flat = (X - X_mean) / X_std
+    X_mean = X_train.mean(axis=0)  # или просто X.mean()
+    X_std = X_train.std(axis=0) # sigma
+    X_flat = (X_train - X_mean) / X_std
 
     w = np.zeros((n_features, 1)) # [[0., ...]]
     b = 0.0
@@ -189,7 +206,7 @@ def numpy_mbgd(X, Y, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
             len_current_batch = len(batch_idx)
 
             xbi = X_flat[batch_idx]
-            ybi = Y[batch_idx]
+            ybi = Y_train[batch_idx]
 
             y_pred = xbi @ w + b
             error = y_pred - ybi
@@ -203,18 +220,19 @@ def numpy_mbgd(X, Y, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
         lr *= decay
 
         y_pred_all = X_flat @ w + b
-        mse = np.mean((y_pred_all - Y) ** 2)
+        mse = np.mean((y_pred_all - Y_train) ** 2)
         losses.append(mse)
 
-    y_pred = X_flat @ w + b
+    y_pred_train = X_flat @ w + b
 
-    # Пересчет весов в исходный масштаб X
+    # -- Test --
     w_orig = w / X_std.reshape(-1, 1)
     b_orig = b - np.sum((X_mean / X_std).reshape(-1, 1) * w)
     
+    y_pred_test = X_test @ w_orig + b_orig
     weights = np.vstack([[b_orig], w_orig]) # надо превратить из скаляр (1) в матрицу (1, 1) и тогда уже склеить
 
-    return y_pred, losses, weights
+    return y_pred_train, y_pred_test, losses, weights
 
 
 def plot_results(X, Y, w_base, y_base, w_compare=None, y_compare=None, compare_label=''):
@@ -337,6 +355,8 @@ def update_data_params(raw_input, current_data_params):
     updated['low'] = float(updated.get('low', 1000.0))
     updated['high'] = float(updated.get('high', 1500.0))
     updated['noise'] = float(updated.get('noise', 200.0))
+    updated['n_features'] = int(updated.get('n_features', 1))
+    updated['train_size'] = float(updated.get('train_size', 0.8))
     
     print(f"Data configured: {updated}")
     return updated
@@ -344,7 +364,7 @@ def update_data_params(raw_input, current_data_params):
 
 def reset_data_params(raw_input, current_data_params):
     DATA_KEYS = current_data_params.keys()
-    base_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1}
+    base_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1, "train_size": 0.8}
 
     args_str = raw_input.replace("reset data", "").strip()
 
@@ -379,7 +399,7 @@ def main():
     print("  exit")
 
     print("\nAvailable parameters:")
-    print("  Data:  N=500 low=1000 high=1500 noise=200, n_features=1")
+    print("  Data:  N=500 low=1000 high=1500 noise=200 n_features=1 train_size=0.8")
     print("  Model: lr=0.01 epochs=100 decay=0.95 batch_size=32")
     
     print("\nExamples:")
@@ -395,7 +415,7 @@ def main():
         "mbgd":      (numpy_ols,       numpy_mbgd, "MBGD")
     }
 
-    data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1}
+    data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features": 1, "train_size": 0.8}
 
     while True:
 
@@ -416,33 +436,55 @@ def main():
             print("Try again.")
             continue
 
+        # Берем N из data_params
+        gen_params = data_params.copy()
+        N_total = gen_params['N']
+        train_size = data_params.pop('train_size', 0.8) # вытащил и удалил из словаря
+        gen_params['N'] = math.ceil(N_total / 0.8) 
+
+        X_all, Y_all = generate_data(**data_params)
+
+        # Делим
+        X_train, X_test, Y_train, Y_test = train_test_split(
+            X_all, Y_all, test_size=1.0-train_size, random_state=42
+        )
+
         base_fn, compare_fn, label_name = commands[command]
         data_model = {k: v for k, v in kwargs.items() if k not in data_params}
 
-        X, Y = generate_data(**data_params)
-
-        result_base, elapsed_base = run_with_timer(lambda: base_fn(X, Y), f"BASE ({base_fn.__name__})") # result - это кортеж (y_pred, w)
-        y_base, w_base = result_base
+        # result = (y_pred_train, y_pred_test, w)
+        result_base, elapsed_base = run_with_timer(lambda: base_fn(X_train, Y_train, X_test), f"BASE ({base_fn.__name__})") 
+        y_train_base, y_test_base, w_base = result_base
 
         if compare_fn:
-            result_compare, elapsed_compare = run_with_timer(lambda: compare_fn(X, Y, **data_model), label_name) # result - это кортеж (y_pred, losses, w)
-            y_compare, losses, w_compare = result_compare
+            # result = (y_train_compare, y_test_compare, losses, w)
+            result_compare, elapsed_compare = run_with_timer(lambda: compare_fn(X_train, Y_train, X_test, **data_model), label_name) 
+            y_train_compare, y_test_compare, losses, w_compare = result_compare
         else:
-            y_compare, losses, w_compare = None, None, None
+            y_train_compare, y_test_compare, losses, w_compare = None, None, None, None
 
-        rmse_base, r2_base = evaluate(Y, y_base)
-        print(f"BASE (OLS)   -> Ошибка (RMSE): {rmse_base:.4f} | Точность (R²): {r2_base:.4f}")
+        # Метрики для базовой модели (OLS)
+        rmse_train_base, r2_train_base = evaluate(Y_train, y_train_base)
+        rmse_test_base, r2_test_base = evaluate(Y_test, y_test_base)
+        print(f"BASE (OLS)   Train -> RMSE: {rmse_train_base:.4f} | R²: {r2_train_base:.4f}")
+        print(f"BASE (OLS)   Test  -> RMSE: {rmse_test_base:.4f} | R²: {r2_test_base:.4f}")
 
-        if y_compare is not None and losses is not None:
-            rmse_comp, r2_comp = evaluate(Y, y_compare)
-            print(f"{label_name:<11} -> Ошибка (RMSE): {rmse_comp:.4f} | Точность (R²): {r2_comp:.4f}")
+        # Метрики для сравниваемой модели (GD/MBGD)
+        if compare_fn and losses is not None:
+            rmse_train_compare, r2_train_compare = evaluate(Y_train, y_train_compare)
+            rmse_test_compare, r2_test_compare = evaluate(Y_test, y_test_compare)
+            
+            print(f"{label_name:<11} Train -> RMSE: {rmse_train_compare:.4f} | R²: {r2_train_compare:.4f}")
+            print(f"{label_name:<11} Test  -> RMSE: {rmse_test_compare:.4f} | R²: {r2_test_compare:.4f}")
+            
+            # plot_loss(losses, title="График падения ошибки (Loss Curve)")
             plot_loss(losses, title="График падения ошибки (Loss Curve)")
 
             if plot_lr:
-                lr_history = gd_experiment(X, Y, compare_fn)
+                lr_history = gd_experiment(X_train, Y_train, compare_fn)
                 plot_lr_experiment(lr_history)
 
-        plot_results(X, Y, w_base, y_base, w_compare, y_compare, label_name)
+        plot_results(X_test, Y_test, w_base, y_test_base, w_compare, y_test_compare, label_name)
 
 
 if __name__ == "__main__":

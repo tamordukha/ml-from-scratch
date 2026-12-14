@@ -4,12 +4,16 @@ from sklearn.model_selection import train_test_split
 import math
 import time
 
-def generate_data(N=500, low=1000.0, high=1500.0, noise=200.0, n_features=1):
+def generate_data(N=500, low=1000.0, high=1500.0, noise=200.0, n_features=1, useful_features=0):
     np.random.seed(42)
     X = np.random.uniform(low, high, size=(N, n_features))
 
-    # Создаем случайные истинные веса для каждого признака, например [2.0, -1.5, ...]
-    true_weights = np.random.uniform(1.0, 5.0, size=(n_features, 1))
+    if useful_features == 0:
+        useful_features = n_features # по умолчанию все полезны
+
+    # Создаем случайные истинные веса для полезных признаков, например [2.0, -1.5, ...]
+    true_weights = np.zeros((n_features, 1))
+    true_weights[:useful_features] = np.random.uniform(1.0, 5.0, size=(useful_features, 1))
 
     noise = np.random.normal(0, noise, size=(N, 1))
     Y = X @ true_weights + 1.0 + noise
@@ -111,6 +115,7 @@ np.c_[...] — склеивает массивы по столбцам
 def numpy_ols_ridge(X_train, Y_train, X_test, alpha=1.0, **kwargs):
     # --- Train ---
     X_b_train = np.c_[np.ones((X_train.shape[0], 1)), X_train]
+    print(f"DEBUG: alpha={alpha}, X_b shape={X_b_train.shape}")
 
     # Вместо lstsq решаем (X^T X + alpha * I) w = X^T Y
     # Но единицы в первом столбце не штрафуем (bias не регуляризуется)
@@ -152,7 +157,7 @@ def numpy_gd(X_train, Y_train, X_test, epochs=100, lr=0.01, alpha=0.0, **kwargs)
         error = y_pred - Y_flat
 
         # .T - переворот матрицы (было 2х3, стало 3х2)
-        dw = (2 / N) * (X_flat.T @ error) + 2 * alpha * w # <- штраф Ridge
+        dw = (2 / N) * (X_flat.T @ error) + (2 * alpha / N) * w # <- штраф Ridge / N для gd
         db = (2 / N) * np.sum(error)
 
         w = w - lr * dw
@@ -208,7 +213,7 @@ def numpy_sgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, alpha=0
             y_pred = xi @ w + b
             error = y_pred - yi
 
-            dw = 2 * (xi.T @ error) + 2 * alpha * w # <- штраф Ridge
+            dw = 2 * (xi.T @ error) + (2 * alpha / N) * w # <- штраф Ridge / N для gd
             db = 2 * np.sum(error)
 
             w = w - lr * dw
@@ -270,7 +275,7 @@ def numpy_mbgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, batch_
             y_pred = xbi @ w + b
             error = y_pred - ybi
 
-            dw = (2 / len_current_batch) * (xbi.T @ error) + 2 * alpha * w # <- штраф Ridge
+            dw = (2 / len_current_batch) * (xbi.T @ error) + (2 * alpha / N) * w # <- штраф Ridge / N для gd
             db = (2 / len_current_batch) * np.sum(error)
 
             w = w - lr * dw
@@ -419,6 +424,7 @@ def update_data_params(raw_input, current_data_params):
     updated['noise'] = float(updated.get('noise', 200.0))
     updated['n_features'] = int(updated.get('n_features', 1))
     updated['train_size'] = float(updated.get('train_size', 0.8))
+    updated['useful_features'] = int(updated.get('useful_features', 0))
     
     print(f"Data configured: {updated}")
     return updated
@@ -426,7 +432,7 @@ def update_data_params(raw_input, current_data_params):
 
 def reset_data_params(raw_input, current_data_params):
     DATA_KEYS = current_data_params.keys()
-    base_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1, "train_size": 0.8}
+    base_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features":1, "train_size": 0.8, "useful_features": 0}
 
     args_str = raw_input.replace("reset data", "").strip()
 
@@ -477,7 +483,7 @@ def main():
     print("  exit")
 
     print("\nAvailable parameters:")
-    print("  Data:  N=500 low=1000 high=1500 noise=200 n_features=1 train_size=0.8")
+    print("  Data:  N=500   low=1000   high=1500  noise=200     n_features=1 train_size=0.8 useful_features=10")
     print("  Model: lr=0.01 epochs=100 decay=0.95 batch_size=32 alpha=0.01")
     
     print("\nExamples:")
@@ -494,7 +500,7 @@ def main():
         "mbgd":      (numpy_ols,       numpy_mbgd, "MBGD")
     }
 
-    data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features": 1, "train_size": 0.8}
+    data_params = {"N": 500, "low": 1000, "high": 1500, "noise": 200, "n_features": 1, "train_size": 0.8, "useful_features": 0}
 
     while True:
 

@@ -443,6 +443,20 @@ def reset_data_params(raw_input, current_data_params):
     return updated
 
 
+def set_base_func(raw_input, commands):
+    base_name = raw_input.removeprefix("set baseline").strip()
+
+    if base_name in commands:
+        base_fn = commands[base_name][0]
+        for k, (_, gd_fn, label) in commands.items():
+            if gd_fn is not None:
+                commands[k] = (base_fn, gd_fn, label)
+        print(f"Base function set to: {base_name}")
+    else:
+        valid = [k for k in commands if "ols" in k]
+        print(f"Unknown OLS variant. Available: {', '.join(valid)}")
+
+
 def main():
     print("\n====== LINEAR REGRESSION ======")
     print("- ols naive (classic formula, uses pinv)")
@@ -456,6 +470,7 @@ def main():
     print("  --lr, -p, --plot-lr  (add to any GD command to see learning rate experiment)")
 
     print("\nCommands:")
+    print("  set baseline <ols>   (choose OLS variant used as BASE for comparison)")
     print("  set data <params>    (configure dataset, persists during session)")
     print("  reset data <params>  (clear saved dataset, revert to defaults)")
     print("  <model> <params>     (train a model with specific hyperparameters)")
@@ -493,6 +508,10 @@ def main():
 
         if raw_input.startswith("reset data"):
             data_params = reset_data_params(raw_input, data_params)
+            continue
+
+        if raw_input.startswith("set baseline"):
+            set_base_func(raw_input, commands)
             continue
 
         command, kwargs, plot_lr = parse_args(raw_input)

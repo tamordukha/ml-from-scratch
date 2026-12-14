@@ -34,11 +34,11 @@ def evaluate(y_true, y_pred):
 
 
 # --- Пробует разную длину шагов (lr) ----
-def gd_experiment(X_train, Y_train, X_test, func, lrs=(0.001, 0.01, 0.1, 1.0)):
+def gd_experiment(X_train, Y_train, X_test, func, alpha=0.0, lrs=(0.001, 0.01, 0.1, 1.0)):
     results = {}
 
     for lr in lrs:
-        _, _, losses, _ = func(X_train, Y_train, X_test, lr=lr)
+        _, _, losses, _ = func(X_train, Y_train, X_test, alpha=alpha, lr=lr)
         results[lr] = losses
 
     return results
@@ -51,9 +51,21 @@ def run_with_timer(func, name):
     print(f"{name} Затраченное время: {elapsed:.6f} сек.")
     return result, elapsed
 
+'''
+Регуляризация
+Lasso (L1) — добавляет + alpha * sum(abs(w)). Штрафует так, что часть весов становится ровно нулем.
+Это автоматический отбор признаков (feature selection).
+
+Ridge (L2) — добавляет к функции потерь + alpha * sum(w**2). Штрафует большие веса,
+«сжимает» их, но не обнуляет. Помогает при мультиколлинеарности и переобучении.
+
+alpha — штраф за большие веса
+alpha=0 это без регуляризации
+'''
+
 
 # --- Обычная регрессия с питоновским умножением матриц ---
-def numpy_ols_naive(X_train, Y_train, X_test):
+def numpy_ols_naive(X_train, Y_train, X_test, **kwargs):
     # --- Train ---
     X_b_train = np.c_[np.ones((X_train.shape[0], 1)), X_train] # Добавляет столбец единиц
     XTX = X_b_train.T @ X_b_train # Считаем X^T X
@@ -72,7 +84,7 @@ def numpy_ols_naive(X_train, Y_train, X_test):
 
 
 # --- Обычная регрессия ---
-def numpy_ols(X_train, Y_train, X_test):
+def numpy_ols(X_train, Y_train, X_test, **kwargs):
     # Матричная формула: w = (X^T X)^(-1) X^T Y
     # np.linalg.lstsq - самый надежный способ в numpy решить это
     # Добавляем столбец из единиц для свободного члена (bias)
@@ -94,8 +106,29 @@ np.ones((..., 1)) — создает матрицу из единиц
 np.c_[...] — склеивает массивы по столбцам
 '''
 
+# sklearn.linear_model.Ridge(alpha=...)
+# --- Обычная регрессия с регуляризацией Ridge ---
+def numpy_ols_ridge(X_train, Y_train, X_test, alpha=1.0, **kwargs):
+    # --- Train ---
+    X_b_train = np.c_[np.ones((X_train.shape[0], 1)), X_train]
+
+    # Вместо lstsq решаем (X^T X + alpha * I) w = X^T Y
+    # Но единицы в первом столбце не штрафуем (bias не регуляризуется)
+    n = X_b_train.shape[1]
+    reg = alpha * np.eye(n)
+    reg[0, 0] = 0  # не штрафуем bias
+    w = np.linalg.solve(X_b_train.T @ X_b_train + reg, X_b_train.T @ Y_train)
+    y_pred_train = X_b_train @ w
+
+    # --- Test ---
+    X_b_test = np.c_[np.ones((X_test.shape[0], 1)), X_test]
+    y_pred_test = X_b_test @ w
+
+    return y_pred_train, y_pred_test, w
+
+
 # --- Регрессия с Gradient descent ---
-def numpy_gd(X_train, Y_train, X_test, epochs=100, lr=0.01, **kwargs):
+def numpy_gd(X_train, Y_train, X_test, epochs=100, lr=0.01, alpha=0.0, **kwargs):
     # -- Train --
     N = len(Y_train)
     n_features = X_train.shape[1]
@@ -118,7 +151,8 @@ def numpy_gd(X_train, Y_train, X_test, epochs=100, lr=0.01, **kwargs):
         y_pred = X_flat @ w + b
         error = y_pred - Y_flat
 
-        dw = (2 / N) * (X_flat.T @ error) # .T - переворот матрицы (было 2х3, стало 3х2)
+        # .T - переворот матрицы (было 2х3, стало 3х2)
+        dw = (2 / N) * (X_flat.T @ error) + 2 * alpha * w # <- штраф Ridge
         db = (2 / N) * np.sum(error)
 
         w = w - lr * dw
@@ -143,7 +177,7 @@ def numpy_gd(X_train, Y_train, X_test, epochs=100, lr=0.01, **kwargs):
 
 
 # --- Регрессия с Stochastic Gradient descent ---
-def numpy_sgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, **kwargs):
+def numpy_sgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, alpha=0.0, **kwargs):
     # -- Train --
     N = len(Y_train)
     n_features = X_train.shape[1]
@@ -174,7 +208,7 @@ def numpy_sgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, **kwarg
             y_pred = xi @ w + b
             error = y_pred - yi
 
-            dw = 2 * (xi.T @ error)
+            dw = 2 * (xi.T @ error) + 2 * alpha * w # <- штраф Ridge
             db = 2 * np.sum(error)
 
             w = w - lr * dw
@@ -202,7 +236,7 @@ def numpy_sgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, **kwarg
 
 
 # --- Регрессия с Mini-Batch Gradient descent ---
-def numpy_mbgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, batch_size=32, **kwargs):
+def numpy_mbgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, batch_size=32, alpha=0.0, **kwargs):
     # -- Train --
     N = len(Y_train)
     n_features = X_train.shape[1]
@@ -236,7 +270,7 @@ def numpy_mbgd(X_train, Y_train, X_test, epochs=100, lr=0.01, decay=0.95, batch_
             y_pred = xbi @ w + b
             error = y_pred - ybi
 
-            dw = (2 / len_current_batch) * (xbi.T @ error)
+            dw = (2 / len_current_batch) * (xbi.T @ error) + 2 * alpha * w # <- штраф Ridge
             db = (2 / len_current_batch) * np.sum(error)
 
             w = w - lr * dw
@@ -338,7 +372,7 @@ def parse_args(raw_input, allowed_keys=None):
     FLAGS = {"--lr", "-p", "--plot-lr"}
 
     if not allowed_keys:
-        allowed_keys = {"lr", "epochs", "decay", "batch_size"}
+        allowed_keys = {"lr", "epochs", "decay", "batch_size", "alpha"}
 
     if not raw_input or not raw_input.strip():
         return "", {}, False
@@ -412,6 +446,7 @@ def reset_data_params(raw_input, current_data_params):
 def main():
     print("\n====== LINEAR REGRESSION ======")
     print("- ols naive (classic formula, uses pinv)")
+    print("- ols ridge (L2-regularized, via solve)")
     print("- ols       (exact analytical formula)")
     print("- gd        (full dataset per step)")
     print("- sgd       (1 random sample per step)")
@@ -428,7 +463,7 @@ def main():
 
     print("\nAvailable parameters:")
     print("  Data:  N=500 low=1000 high=1500 noise=200 n_features=1 train_size=0.8")
-    print("  Model: lr=0.01 epochs=100 decay=0.95 batch_size=32")
+    print("  Model: lr=0.01 epochs=100 decay=0.95 batch_size=32 alpha=0.01")
     
     print("\nExamples:")
     print("  set data N=1000 low=500 high=1000")
@@ -437,6 +472,7 @@ def main():
 
     commands = {
         "ols naive": (numpy_ols_naive, None,       ""),
+        "ols ridge": (numpy_ols_ridge, None,       ""),
         "ols":       (numpy_ols,       None,       ""),
         "gd":        (numpy_ols,       numpy_gd,   "GD"),
         "sgd":       (numpy_ols,       numpy_sgd,  "SGD"),
@@ -481,7 +517,7 @@ def main():
         data_model = {k: v for k, v in kwargs.items() if k not in data_params}
 
         # result = (y_pred_train, y_pred_test, w)
-        result_base, elapsed_base = run_with_timer(lambda: base_fn(X_train, Y_train, X_test), f"BASE ({base_fn.__name__})") 
+        result_base, elapsed_base = run_with_timer(lambda: base_fn(X_train, Y_train, X_test, **data_model), f"BASE ({base_fn.__name__})")
         y_train_base, y_test_base, w_base = result_base
 
         if compare_fn:
@@ -508,7 +544,8 @@ def main():
             plot_loss(losses, title="График падения ошибки (Loss Curve)")
 
             if plot_lr:
-                lr_history = gd_experiment(X_train, Y_train, X_test, compare_fn)
+                alpha = data_model.get("alpha") if data_model.get("alpha") else 0.0
+                lr_history = gd_experiment(X_train, Y_train, X_test, compare_fn, alpha)
                 plot_lr_experiment(lr_history)
 
         plot_results(X_test, Y_test, w_base, y_test_base, w_compare, y_test_compare, label_name)
